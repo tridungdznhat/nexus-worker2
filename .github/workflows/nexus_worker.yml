@@ -1,0 +1,50 @@
+name: Nexus Multi-Lingual 6h VPS Worker
+on:
+  workflow_dispatch:
+    inputs:
+      relay_url:
+        description: 'Relay Gateway URL'
+        required: true
+      job_id:
+        description: 'Job ID'
+        required: true
+
+jobs:
+  vietsub_worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install System, Fonts & AI Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-liberation fonts-noto-core fonts-noto-cjk fontconfig
+          sudo fc-cache -f
+          python -m pip install -q av faster-whisper edge-tts pydub Pillow requests numpy
+      - name: Run Autonomous Pipeline & Auto-Shutdown
+        run: |
+          echo "=========================================================="
+          echo "Connecting to Nexus Relay Gateway: ${{ github.event.inputs.relay_url }}"
+          echo "Job ID: ${{ github.event.inputs.job_id }}"
+          echo "=========================================================="
+          curl -f -sSL "${{ github.event.inputs.relay_url }}/api/relay/job/${{ github.event.inputs.job_id }}/worker.py" -o worker.py || {
+            echo "Failed to download worker.py from Relay Gateway! URL: ${{ github.event.inputs.relay_url }}/api/relay/job/${{ github.event.inputs.job_id }}/worker.py"
+            exit 1
+          }
+          if [ ! -s worker.py ]; then
+            echo "Downloaded worker.py is empty (0 bytes)!"
+            exit 1
+          fi
+          echo "worker.py downloaded successfully ($(wc -c < worker.py) bytes). Starting pipeline 24/7..."
+          python -u worker.py
+      - name: Archive Completed Video as GitHub Artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexus-video-${{ github.event.inputs.job_id }}
+          path: nexus_cloud_work/output_vietsub.mp4
+          if-no-files-found: ignore
+          retention-days: 7
